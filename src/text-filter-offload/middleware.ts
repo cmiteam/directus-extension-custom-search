@@ -69,6 +69,14 @@ export interface OffloadMiddlewareOptions {
    * accepts 32,766 of those.
    */
   maxIds: number
+  /**
+   * Directus 12.7+ (QUERY_FILTER_MAX_NODES) rejects a query whose `filter`
+   * and `deep` together hold more nodes than this, counting every object,
+   * array and value. It checks a SEARCH body after this middleware has
+   * rewritten it, so a SEARCH whose rewrite would go over is left as it came.
+   * A GET was checked before it got here. Defaults to Infinity.
+   */
+  maxQueryNodes?: number
 }
 
 const ITEMS_LIST = /^\/items\/([^/]+)\/?$/
@@ -78,6 +86,7 @@ const leafKey = (leaf: TextLeaf) =>
 
 export function createOffloadMiddleware(options: OffloadMiddlewareOptions) {
   const { scan, canFilter, logger, maxIds } = options
+  const maxQueryNodes = options.maxQueryNodes ?? Infinity
 
   // Express does not catch a rejected async middleware, and an unhandled
   // rejection ends the process, so nothing may escape: whatever goes wrong,
@@ -192,6 +201,12 @@ export function createOffloadMiddleware(options: OffloadMiddlewareOptions) {
         ),
       }
       if (bodyQuery) {
+        if (
+          countQueryNodes(rewritten.filter) + countQueryNodes(query.deep) >
+          maxQueryNodes
+        ) {
+          return next()
+        }
         req.body = { ...req.body, query: rewritten }
       } else {
         req.sanitizedQuery = rewritten
@@ -212,4 +227,22 @@ export function createOffloadMiddleware(options: OffloadMiddlewareOptions) {
       res.off('close', onClose)
     }
   }
+}
+
+/**
+ * Nodes in a filter or deep value the way Directus counts them: every object,
+ * array and value, the outer one included.
+ */
+export function countQueryNodes(value: unknown): number {
+  if (value === undefined) return 0
+  let count = 0
+  const stack: unknown[] = [value]
+  while (stack.length) {
+    const item = stack.pop()
+    count++
+    if (Array.isArray(item)) stack.push(...item)
+    else if (item && typeof item === 'object')
+      stack.push(...Object.values(item))
+  }
+  return count
 }

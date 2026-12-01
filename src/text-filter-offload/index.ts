@@ -19,6 +19,15 @@ const DEFAULT_MAX_IDS = 20000
 /** Leaves room under that limit for the rest of the statement's parameters. */
 const MAX_IDS_CEILING = 30000
 
+/** Directus's own default for QUERY_FILTER_MAX_NODES. */
+const DEFAULT_MAX_QUERY_NODES = 10000
+
+/** QUERY_FILTER_MAX_NODES as Directus reads it: a positive number or the default. */
+export function resolveMaxQueryNodes(configured: unknown): number {
+  const value = Number(configured)
+  return !Number.isNaN(value) && value > 0 ? value : DEFAULT_MAX_QUERY_NODES
+}
+
 export function resolveMaxIds(configured: unknown): number {
   const value = Math.floor(Number(configured))
   if (!Number.isFinite(value) || value <= 0) return DEFAULT_MAX_IDS
@@ -146,6 +155,7 @@ export default defineHook(({ init }, { database, services, logger, env }) => {
     ),
     logger,
     maxIds,
+    maxQueryNodes: resolveMaxQueryNodes(env['QUERY_FILTER_MAX_NODES']),
   })
 
   // After authenticate and sanitize-query, before the items router.
