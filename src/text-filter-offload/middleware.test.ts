@@ -33,6 +33,7 @@ function setup(
     scan?: (request: ScanRequest, signal: AbortSignal) => Promise<ScanResult>
     canFilter?: () => Promise<boolean>
     maxIds?: number
+    maxQueryNodes?: number
   } = {},
 ) {
   const scan = vi.fn(options.scan ?? (async () => ['a1', 'a2']))
@@ -43,6 +44,7 @@ function setup(
     canFilter,
     logger,
     maxIds: options.maxIds ?? 100,
+    maxQueryNodes: options.maxQueryNodes,
   })
   const run = async (request: Record<string, unknown>) => {
     const req: any = {
@@ -209,6 +211,30 @@ describe('text filter offload middleware', () => {
     await done
     expect(req.sanitizedQuery).toEqual({ filter })
     expect(next).toHaveBeenCalledTimes(1)
+  })
+
+  test('leaves a SEARCH alone when the rewrite would exceed the query node limit', async () => {
+    // The rewritten filter (see the SEARCH test above) is 12 nodes.
+    const { run, scan } = setup({ maxQueryNodes: 11 })
+    const query = { filter: bodyFilter }
+    const { req, next, done } = await run({
+      method: 'SEARCH',
+      body: { query },
+    })
+    await done
+    expect(scan).toHaveBeenCalledTimes(1)
+    expect(req.body).toEqual({ query })
+    expect(next).toHaveBeenCalledTimes(1)
+  })
+
+  test('rewrites a SEARCH that stays within the query node limit', async () => {
+    const { run } = setup({ maxQueryNodes: 12 })
+    const { req, done } = await run({
+      method: 'SEARCH',
+      body: { query: { filter: bodyFilter } },
+    })
+    await done
+    expect(req.body.query.filter).not.toEqual(bodyFilter)
   })
 
   test('scans each text condition in the filter', async () => {
